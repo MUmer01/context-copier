@@ -2,6 +2,29 @@
 
 All notable changes to the "context-copier" extension will be documented in this file.
 
+## [1.0.3]
+
+- **Nested code block support:** Dynamically expands code fence length (e.g. ````` ```` `````) so copying files containing Markdown or code blocks doesn't break the outer structure.
+- **Non-text & binary file filtering:** Automatically skips images, Office/PDF documents (`.docx`, `.pdf`, etc.), archives, executables, and files with non-UTF-8 or control-character bytes when copying or combining files and open tabs, reporting how many non-text files were skipped.
+- **Multi-root workspace support:** Correctly resolves relative paths against the owning workspace folder when multiple folders are open in VS Code.
+- **Parser & buffer hardening:**
+  - Fixed status-tag stripping when followed by a trailing colon (e.g., `***__file.css__*** (updated):`).
+  - Prevented long prose sentences with inline backticks from being misidentified as file paths.
+  - Prevented unhandled file system reads when an unsaved `Untitled` buffer cannot be resolved, and ensured previous aggregated untitled tabs close cleanly without save prompts.
+- **Expanded test suite:** Added comprehensive unit and VS Code integration tests covering Markdown formatting, parser edge cases, binary/non-text filtering, round-trip fidelity, and command/editor behavior.
+
+## [1.0.2]
+
+- **Bidirectional AI workflow:** Added `Context Copier: Apply Files from Clipboard` (`Ctrl+Alt+V` / `Cmd+Alt+V`) and `Context Copier: Apply Files from Active Document`.
+- Automatically parses file blocks from Gemini, ChatGPT, and Claude responses, creates missing folders, and writes files.
+- Added interactive QuickPick preview with `New file`, `Overwrite existing`, and `Unchanged` status indicators.
+- Added path normalization and traversal prevention.
+
+## [1.0.1]
+
+- Enhanced tab context menu options to combine single tabs or all open tabs into a new document.
+- Improved batch `.gitignore` pruning using VS Code's native Git API.
+
 ## [1.0.0]
 
 - Initial release of **Context Copier**.

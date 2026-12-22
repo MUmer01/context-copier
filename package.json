@@ -2,7 +2,7 @@
   "name": "context-copier",
   "displayName": "Context Copier",
   "description": "Quickly copy or combine file paths and contents for use in AI prompts or documentation.",
-  "version": "1.0.1",
+  "version": "1.0.3",
   "publisher": "mumer01",
   "icon": "images/icon.png",
   "license": "MIT",
@@ -135,6 +135,8 @@
     "vscode:prepublish": "npm run compile",
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
+    "pretest": "npm run compile && npm run lint",
+    "test": "vscode-test",
     "lint": "eslint src --ext ts"
   },
   "devDependencies": {

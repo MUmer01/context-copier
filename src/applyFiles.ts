@@ -1,12 +1,12 @@
-import * as vscode from "vscode";
-import * as path from "path";
+import * as vscode from 'vscode';
+import * as path from 'path';
 
 export interface ParsedFile {
   relativePath: string;
   content: string;
 }
 
-type FileStatus = "new" | "modified" | "unchanged";
+type FileStatus = 'new' | 'modified' | 'unchanged';
 
 interface FileApplyCandidate {
   relativePath: string;
@@ -16,34 +16,34 @@ interface FileApplyCandidate {
 }
 
 const KNOWN_EXTENSIONLESS_FILES = new Set([
-  "dockerfile",
-  "makefile",
-  "procfile",
-  "license",
-  "readme",
-  ".gitignore",
-  ".gitattributes",
-  ".editorconfig",
-  ".eslintrc",
-  ".prettierrc",
-  ".env",
-  ".npmrc",
-  ".nvmrc",
+  'dockerfile',
+  'makefile',
+  'procfile',
+  'license',
+  'readme',
+  '.gitignore',
+  '.gitattributes',
+  '.editorconfig',
+  '.eslintrc',
+  '.prettierrc',
+  '.env',
+  '.npmrc',
+  '.nvmrc',
 ]);
 
 const SHELL_LANGUAGES = new Set([
-  "bash",
-  "sh",
-  "shell",
-  "zsh",
-  "fish",
-  "powershell",
-  "pwsh",
-  "cmd",
-  "bat",
-  "console",
-  "terminal",
-  "diff",
+  'bash',
+  'sh',
+  'shell',
+  'zsh',
+  'fish',
+  'powershell',
+  'pwsh',
+  'cmd',
+  'bat',
+  'console',
+  'terminal',
+  'diff',
 ]);
 
 /**
@@ -52,7 +52,7 @@ const SHELL_LANGUAGES = new Set([
 export async function applyFromClipboardHandler(): Promise<void> {
   const clipboardText = await vscode.env.clipboard.readText();
   if (!clipboardText || !clipboardText.trim()) {
-    vscode.window.showWarningMessage("Clipboard is empty.");
+    vscode.window.showWarningMessage('Clipboard is empty.');
     return;
   }
 
@@ -65,13 +65,13 @@ export async function applyFromClipboardHandler(): Promise<void> {
 export async function applyFromActiveEditorHandler(): Promise<void> {
   const editor = vscode.window.activeTextEditor;
   if (!editor) {
-    vscode.window.showWarningMessage("No active editor found.");
+    vscode.window.showWarningMessage('No active editor found.');
     return;
   }
 
   const text = editor.document.getText();
   if (!text.trim()) {
-    vscode.window.showWarningMessage("Active document is empty.");
+    vscode.window.showWarningMessage('Active document is empty.');
     return;
   }
 
@@ -82,7 +82,7 @@ export async function applyFromActiveEditorHandler(): Promise<void> {
  * Parses fenced code blocks with associated file paths from an AI Markdown response.
  */
 export function parseFilesFromMarkdown(markdown: string): ParsedFile[] {
-  const lines = markdown.replace(/\r\n/g, "\n").split("\n");
+  const lines = markdown.replace(/\r\n/g, '\n').split('\n');
   const parsedMap = new Map<string, string>();
 
   let i = 0;
@@ -101,7 +101,7 @@ export function parseFilesFromMarkdown(markdown: string): ParsedFile[] {
     const infoString = openMatch[2].trim();
 
     // CommonMark rule: backtick fence info strings cannot contain backticks
-    if (fenceChar === "`" && infoString.includes("`")) {
+    if (fenceChar === '`' && infoString.includes('`')) {
       i++;
       continue;
     }
@@ -146,9 +146,9 @@ export function parseFilesFromMarkdown(markdown: string): ParsedFile[] {
     }
 
     if (filePath) {
-      let content = contentLines.join("\n");
-      if (content.length > 0 && !content.endsWith("\n")) {
-        content += "\n";
+      let content = contentLines.join('\n');
+      if (content.length > 0 && !content.endsWith('\n')) {
+        content += '\n';
       }
       parsedMap.set(filePath, content);
     }
@@ -200,29 +200,31 @@ function extractFilePathFromLine(line: string, lang: string): string | null {
   if (backtickMatches.length === 1) {
     const insideBackticks = normalizeCandidatePath(backtickMatches[0][1]);
     const outsideBackticks = line
-      .replace(/`[^`]+`/, "")
-      .replace(/[#*:_\-\d.>]/g, "")
+      .replace(/`[^`]+`/, '')
+      .replace(/[#*:_\-\d.>]/g, '')
       .replace(
         /\b(file|path|filename|create|update|updated|modified|new)\b/gi,
-        "",
+        '',
       )
       .trim();
 
-    if (
-      outsideBackticks.length <= 15 &&
-      looksLikeFilePath(insideBackticks, lang)
-    ) {
+    if (outsideBackticks.length > 15) {
+      return null;
+    }
+
+    if (looksLikeFilePath(insideBackticks, lang)) {
       return insideBackticks;
     }
   }
 
   // Otherwise, clean markdown decorations from the whole line
   let cleaned = line
-    .replace(/^\s*(?:[-*+]|\d+\.)\s+/, "")
-    .replace(/^#{1,6}\s+/, "")
-    .replace(/^(?:file|filename|path)\s*:\s*/i, "")
-    .replace(/\s*\((?:new|updated|created|modified)\)\s*$/i, "")
-    .replace(/:\s*$/, "")
+    .replace(/^\s*(?:[-*+]|\d+\.)\s+/, '')
+    .replace(/^#{1,6}\s+/, '')
+    .replace(/^(?:file|filename|path)\s*:\s*/i, '')
+    .replace(/:\s*$/, '')
+    .replace(/\s*\((?:new|updated|created|modified)\)\s*$/i, '')
+    .replace(/:\s*$/, '')
     .trim();
 
   cleaned = unwrapMarkdown(cleaned);
@@ -239,7 +241,7 @@ function extractPathFromFirstLineComment(firstLine: string): string | null {
   const match = firstLine
     .trim()
     .match(
-      /^(?:\/\/|#|<!--|--|\/\*)\s*(?:filepath|file|path)?\s*:?\s*([^\s*<>|?"]+)(?:\s*-->|\s*\*\/)?\s*$/i,
+      /^(?:\/\/|#|<!--|--|\/\*)\s*(?:filepath|file|path)?\s*:?\s*([^\r\n*<>|?"]+?)(?:\s*-->|\s*\*\/)?\s*$/i,
     );
 
   if (!match) {
@@ -247,7 +249,7 @@ function extractPathFromFirstLineComment(firstLine: string): string | null {
   }
 
   const candidate = normalizeCandidatePath(match[1]);
-  if (looksLikeFilePath(candidate, "")) {
+  if (looksLikeFilePath(candidate, '')) {
     return candidate;
   }
 
@@ -261,11 +263,11 @@ function unwrapMarkdown(text: string): string {
   while (changed) {
     changed = false;
     for (const [start, end] of [
-      ["**", "**"],
-      ["__", "__"],
-      ["`", "`"],
-      ["*", "*"],
-      ["_", "_"],
+      ['**', '**'],
+      ['__', '__'],
+      ['`', '`'],
+      ['*', '*'],
+      ['_', '_'],
     ]) {
       if (
         current.startsWith(start) &&
@@ -286,9 +288,9 @@ function unwrapMarkdown(text: string): string {
 function normalizeCandidatePath(raw: string): string {
   return raw
     .trim()
-    .replace(/\\/g, "/")
-    .replace(/^\.\//, "")
-    .replace(/^\/+/, "");
+    .replace(/\\/g, '/')
+    .replace(/^\.\//, '')
+    .replace(/^\/+/, '');
 }
 
 function looksLikeFilePath(candidate: string, lang: string): boolean {
@@ -298,9 +300,9 @@ function looksLikeFilePath(candidate: string, lang: string): boolean {
 
   if (
     /^https?:\/\//i.test(candidate) ||
-    /\s/.test(candidate) ||
-    /[<>|?*"']/.test(candidate) ||
-    candidate.endsWith("/")
+    /[\r\n]/.test(candidate) ||
+    /[<>|?*"`\u0000-\u001F]/.test(candidate) ||
+    candidate.endsWith('/')
   ) {
     return false;
   }
@@ -313,7 +315,7 @@ function looksLikeFilePath(candidate: string, lang: string): boolean {
   }
 
   const baseName = path.posix.basename(candidate).toLowerCase();
-  const hasSlash = candidate.includes("/");
+  const hasSlash = candidate.includes('/');
   const hasExtension = /\.[a-z0-9]{1,12}$/i.test(baseName);
 
   return hasSlash || hasExtension || KNOWN_EXTENSIONLESS_FILES.has(baseName);
@@ -323,7 +325,7 @@ async function applyFilesFromMarkdownText(markdownText: string): Promise<void> {
   const workspaceFolders = vscode.workspace.workspaceFolders;
   if (!workspaceFolders || workspaceFolders.length === 0) {
     vscode.window.showWarningMessage(
-      "Please open a folder or workspace before applying files.",
+      'Please open a folder or workspace before applying files.',
     );
     return;
   }
@@ -332,7 +334,7 @@ async function applyFilesFromMarkdownText(markdownText: string): Promise<void> {
     workspaceFolders.length === 1
       ? workspaceFolders[0]
       : await vscode.window.showWorkspaceFolderPick({
-          placeHolder: "Select workspace folder to apply files into",
+          placeHolder: 'Select workspace folder to apply files into',
         });
 
   if (!targetFolder) {
@@ -342,7 +344,7 @@ async function applyFilesFromMarkdownText(markdownText: string): Promise<void> {
   const parsedFiles = parseFilesFromMarkdown(markdownText);
   if (parsedFiles.length === 0) {
     vscode.window.showWarningMessage(
-      "No file blocks found. Make sure each code block is preceded by a file path (e.g. `/src/file.ts`).",
+      'No file blocks found. Make sure each code block is preceded by a file path (e.g. `/src/file.ts`).',
     );
     return;
   }
@@ -356,7 +358,7 @@ async function applyFilesFromMarkdownText(markdownText: string): Promise<void> {
 
     // Prevent path traversal outside workspace root
     if (
-      relativeCheck.startsWith("..") ||
+      relativeCheck.startsWith('..') ||
       path.isAbsolute(relativeCheck) ||
       !relativeCheck
     ) {
@@ -375,26 +377,26 @@ async function applyFilesFromMarkdownText(markdownText: string): Promise<void> {
   }
 
   if (candidates.length === 0) {
-    vscode.window.showWarningMessage("No valid workspace file paths found.");
+    vscode.window.showWarningMessage('No valid workspace file paths found.');
     return;
   }
 
   const quickPickItems = candidates.map((candidate) => {
-    let icon = "$(new-file)";
-    let description = "New file";
+    let icon = '$(new-file)';
+    let description = 'New file';
 
-    if (candidate.status === "modified") {
-      icon = "$(edit)";
-      description = "Overwrite existing";
-    } else if (candidate.status === "unchanged") {
-      icon = "$(check)";
-      description = "Unchanged";
+    if (candidate.status === 'modified') {
+      icon = '$(edit)';
+      description = 'Overwrite existing';
+    } else if (candidate.status === 'unchanged') {
+      icon = '$(check)';
+      description = 'Unchanged';
     }
 
     return {
       label: `${icon} ${candidate.relativePath}`,
       description,
-      picked: candidate.status !== "unchanged",
+      picked: candidate.status !== 'unchanged',
       candidate,
     };
   });
@@ -402,7 +404,7 @@ async function applyFilesFromMarkdownText(markdownText: string): Promise<void> {
   const selectedItems = await vscode.window.showQuickPick(quickPickItems, {
     canPickMany: true,
     title: `Apply Files to "${targetFolder.name}"`,
-    placeHolder: "Select files to create or update (press Enter to apply)",
+    placeHolder: 'Select files to create or update (press Enter to apply)',
   });
 
   if (!selectedItems || selectedItems.length === 0) {
@@ -418,7 +420,7 @@ async function applyFilesFromMarkdownText(markdownText: string): Promise<void> {
     await writeFileSafely(targetUri, content);
     writtenUris.push(targetUri);
 
-    if (status === "new") {
+    if (status === 'new') {
       createdCount++;
     } else {
       updatedCount++;
@@ -427,12 +429,12 @@ async function applyFilesFromMarkdownText(markdownText: string): Promise<void> {
 
   const action = await vscode.window.showInformationMessage(
     `Applied ${writtenUris.length} file(s): ${createdCount} created, ${updatedCount} updated.`,
-    "Open Applied Files",
+    'Open Applied Files',
   );
 
-  if (action === "Open Applied Files") {
+  if (action === 'Open Applied Files') {
     for (const uri of writtenUris) {
-      await vscode.commands.executeCommand("vscode.open", uri, {
+      await vscode.commands.executeCommand('vscode.open', uri, {
         preview: false,
         preserveFocus: true,
       });
@@ -449,15 +451,15 @@ async function getFileStatus(
   );
 
   if (openDoc) {
-    return openDoc.getText() === newContent ? "unchanged" : "modified";
+    return openDoc.getText() === newContent ? 'unchanged' : 'modified';
   }
 
   try {
     const existingBytes = await vscode.workspace.fs.readFile(targetUri);
-    const existingText = Buffer.from(existingBytes).toString("utf8");
-    return existingText === newContent ? "unchanged" : "modified";
+    const existingText = Buffer.from(existingBytes).toString('utf8');
+    return existingText === newContent ? 'unchanged' : 'modified';
   } catch {
-    return "new";
+    return 'new';
   }
 }
 
@@ -483,5 +485,5 @@ async function writeFileSafely(
 
   const parentDir = vscode.Uri.file(path.dirname(targetUri.fsPath));
   await vscode.workspace.fs.createDirectory(parentDir);
-  await vscode.workspace.fs.writeFile(targetUri, Buffer.from(content, "utf8"));
+  await vscode.workspace.fs.writeFile(targetUri, Buffer.from(content, 'utf8'));
 }

@@ -1,9 +1,127 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
+import { TextDecoder } from 'util';
 import {
   applyFromClipboardHandler,
   applyFromActiveEditorHandler,
 } from './applyFiles';
+
+const BINARY_FILE_EXTENSIONS = new Set([
+  // Images
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.gif',
+  '.webp',
+  '.bmp',
+  '.ico',
+  '.icns',
+  '.tiff',
+  '.tif',
+  '.avif',
+  '.heic',
+  '.heif',
+  '.psd',
+  '.raw',
+  '.cur',
+  '.tga',
+  // Documents & Office
+  '.pdf',
+  '.doc',
+  '.docx',
+  '.xls',
+  '.xlsx',
+  '.ppt',
+  '.pptx',
+  '.odt',
+  '.ods',
+  '.odp',
+  '.pages',
+  '.numbers',
+  '.key',
+  '.epub',
+  // Archives, Packages & Disk Images
+  '.zip',
+  '.tar',
+  '.gz',
+  '.tgz',
+  '.bz2',
+  '.xz',
+  '.7z',
+  '.rar',
+  '.vsix',
+  '.jar',
+  '.war',
+  '.ear',
+  '.apk',
+  '.aab',
+  '.ipa',
+  '.dmg',
+  '.iso',
+  '.img',
+  '.cab',
+  '.msi',
+  '.deb',
+  '.rpm',
+  // Audio & Video
+  '.mp3',
+  '.wav',
+  '.ogg',
+  '.flac',
+  '.aac',
+  '.m4a',
+  '.wma',
+  '.opus',
+  '.mp4',
+  '.mov',
+  '.avi',
+  '.mkv',
+  '.webm',
+  '.wmv',
+  '.flv',
+  '.m4v',
+  // Fonts
+  '.ttf',
+  '.otf',
+  '.woff',
+  '.woff2',
+  '.eot',
+  // Compiled, Executables, Databases & Binary Data
+  '.exe',
+  '.dll',
+  '.so',
+  '.dylib',
+  '.bin',
+  '.dat',
+  '.class',
+  '.pyc',
+  '.pyo',
+  '.o',
+  '.obj',
+  '.a',
+  '.lib',
+  '.wasm',
+  '.node',
+  '.pdb',
+  '.db',
+  '.sqlite',
+  '.sqlite3',
+  '.mdb',
+  '.accdb',
+  '.lockb',
+  '.parquet',
+  '.pickle',
+  '.pkl',
+  '.pt',
+  '.pth',
+  '.onnx',
+  '.safetensors',
+]);
+
+type FileDataResult =
+  | { kind: 'ok'; relativePath: string; content: string }
+  | { kind: 'binary' }
+  | { kind: 'error' };
 
 export function activate(context: vscode.ExtensionContext) {
   // 1. Copy Selected File(s) from File Explorer (supports multi-selection)
@@ -124,6 +242,29 @@ export function activate(context: vscode.ExtensionContext) {
 }
 
 // --- Helper Functions ---
+
+export function isBinaryFilePath(filePath: string): boolean {
+  const ext = path.posix.extname(filePath.replace(/\\/g, '/')).toLowerCase();
+  return BINARY_FILE_EXTENSIONS.has(ext);
+}
+
+export function isPasteableText(text: string): boolean {
+  // Reject NUL bytes and non-printable ASCII control characters
+  // (allows \t \u0009, \n \u000A, \v \u000B, \f \u000C, \r \u000D)
+  return !/[\u0000-\u0008\u000E-\u001F\u007F]/.test(text);
+}
+
+export function decodePasteableText(bytes: Uint8Array): string | null {
+  try {
+    const decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    if (!isPasteableText(decoded)) {
+      return null;
+    }
+    return decoded;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Access the built-in VS Code Git extension API.
@@ -345,23 +486,29 @@ function getAllOpenTabUris(): vscode.Uri[] {
   return uris;
 }
 
-async function getFileData(
-  fileUri: vscode.Uri,
-): Promise<{ relativePath: string; content: string } | null> {
-  const workspaceFolders = vscode.workspace.workspaceFolders;
-  const workspacePath = workspaceFolders ? workspaceFolders[0].uri.fsPath : '';
-
+async function getFileData(fileUri: vscode.Uri): Promise<FileDataResult> {
   // Handle Untitled files (unsaved)
   if (fileUri.scheme === 'untitled') {
     const doc = vscode.workspace.textDocuments.find(
       (d) => d.uri.toString() === fileUri.toString(),
     );
-    if (doc) {
-      return {
-        relativePath: path.basename(doc.uri.path),
-        content: doc.getText(),
-      };
+    if (!doc) {
+      return { kind: 'error' };
     }
+    const content = doc.getText();
+    if (!isPasteableText(content)) {
+      return { kind: 'binary' };
+    }
+    return {
+      kind: 'ok',
+      relativePath: path.basename(doc.uri.path),
+      content,
+    };
+  }
+
+  // Skip known binary/non-text file extensions before reading
+  if (isBinaryFilePath(fileUri.path)) {
+    return { kind: 'binary' };
   }
 
   // Handle real files
@@ -373,41 +520,57 @@ async function getFileData(
     let content = '';
     if (openDoc) {
       content = openDoc.getText();
+      if (!isPasteableText(content)) {
+        return { kind: 'binary' };
+      }
     } else {
       const contentBytes = await vscode.workspace.fs.readFile(fileUri);
-      content = Buffer.from(contentBytes).toString('utf8');
+      const decoded = decodePasteableText(contentBytes);
+      if (decoded === null) {
+        return { kind: 'binary' };
+      }
+      content = decoded;
     }
 
-    let relativePath = workspacePath
-      ? path.relative(workspacePath, fileUri.fsPath)
+    const workspaceFolder = vscode.workspace.getWorkspaceFolder(fileUri);
+    const basePath = workspaceFolder
+      ? workspaceFolder.uri.fsPath
+      : vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || '';
+
+    let relativePath = basePath
+      ? path.relative(basePath, fileUri.fsPath)
       : fileUri.fsPath;
 
     relativePath = relativePath.split(path.sep).join('/');
 
-    return { relativePath, content };
+    return { kind: 'ok', relativePath, content };
   } catch (error) {
     console.error(`Error reading file: ${fileUri.toString()}`, error);
-    return null;
+    return { kind: 'error' };
   }
 }
 
-function formatFileAsMarkdown(fileData: {
+export function formatFileAsMarkdown(fileData: {
   relativePath: string;
   content: string;
 }): string {
   const content = fileData.content.endsWith('\n')
     ? fileData.content
     : `${fileData.content}\n`;
-  const displayPath = `/${fileData.relativePath}`;
+  const cleanPath = fileData.relativePath.replace(/^\/+/, '');
+  const displayPath = `/${cleanPath}`;
 
-  return `---
-\`${displayPath}\`
+  // Find the longest sequence of consecutive backticks in content
+  const backtickMatches = fileData.content.match(/`+/g) || [];
+  let maxBackticks = 2;
+  for (const match of backtickMatches) {
+    if (match.length > maxBackticks) {
+      maxBackticks = match.length;
+    }
+  }
+  const fence = '`'.repeat(maxBackticks + 1);
 
-\`\`\`
-${content}\`\`\`
----
-
-`;
+  return `---\n\`${displayPath}\`\n\n${fence}\n${content}${fence}\n---\n\n`;
 }
 
 async function copyToClipboard(uris: vscode.Uri[]) {
@@ -418,6 +581,7 @@ async function copyToClipboard(uris: vscode.Uri[]) {
 
   let combinedContent = '';
   let successCount = 0;
+  let skippedBinaryCount = 0;
 
   const uniqueUris = Array.from(new Set(uris.map((u) => u.toString()))).map(
     (s) => vscode.Uri.parse(s),
@@ -425,16 +589,26 @@ async function copyToClipboard(uris: vscode.Uri[]) {
 
   for (const uri of uniqueUris) {
     const fileData = await getFileData(uri);
-    if (fileData) {
+    if (fileData.kind === 'ok') {
       combinedContent += formatFileAsMarkdown(fileData);
       successCount++;
+    } else if (fileData.kind === 'binary') {
+      skippedBinaryCount++;
     }
   }
 
   if (combinedContent) {
     await vscode.env.clipboard.writeText(combinedContent.trim());
+    const skippedNote =
+      skippedBinaryCount > 0
+        ? ` (skipped ${skippedBinaryCount} non-text file(s))`
+        : '';
     vscode.window.showInformationMessage(
-      `Copied content of ${successCount} file(s) to clipboard.`,
+      `Copied content of ${successCount} file(s) to clipboard${skippedNote}.`,
+    );
+  } else if (skippedBinaryCount > 0) {
+    vscode.window.showWarningMessage(
+      'Skipped non-text/binary file(s) that cannot be copied as plain text.',
     );
   } else {
     vscode.window.showWarningMessage(
@@ -461,7 +635,7 @@ async function aggregateToNewFile(uris: vscode.Uri[]) {
         preserveFocus: false,
       });
       await vscode.commands.executeCommand(
-        'workbench.action.closeActiveEditor',
+        'workbench.action.revertAndCloseActiveEditor',
       );
     }
   }
@@ -471,10 +645,16 @@ async function aggregateToNewFile(uris: vscode.Uri[]) {
   );
 
   let aggregatedContent = '';
+  let successCount = 0;
+  let skippedBinaryCount = 0;
+
   for (const uri of uniqueUris) {
     const fileData = await getFileData(uri);
-    if (fileData) {
+    if (fileData.kind === 'ok') {
       aggregatedContent += formatFileAsMarkdown(fileData);
+      successCount++;
+    } else if (fileData.kind === 'binary') {
+      skippedBinaryCount++;
     }
   }
 
@@ -484,6 +664,15 @@ async function aggregateToNewFile(uris: vscode.Uri[]) {
       language: 'markdown',
     });
     await vscode.window.showTextDocument(newDoc);
+    if (skippedBinaryCount > 0) {
+      vscode.window.showInformationMessage(
+        `Combined ${successCount} file(s) (skipped ${skippedBinaryCount} non-text file(s)).`,
+      );
+    }
+  } else if (skippedBinaryCount > 0) {
+    vscode.window.showWarningMessage(
+      'Skipped non-text/binary file(s) that cannot be combined as plain text.',
+    );
   } else {
     vscode.window.showInformationMessage(
       'No readable text files found to aggregate.',
