@@ -9,7 +9,11 @@ import {
   isBinaryFilePath,
   isPasteableText,
 } from '../extension';
-import { parseFilesFromMarkdown } from '../applyFiles';
+import {
+  applySearchReplaceHunks,
+  parseFileOperationsFromMarkdown,
+  parseFilesFromMarkdown,
+} from '../applyFiles';
 
 suite('Context Copier Comprehensive Test Suite', () => {
   suite('Extension Activation & Commands', () => {
@@ -673,6 +677,291 @@ const open = true;
         0,
         'Unclosed code block should be ignored without throwing',
       );
+    });
+  });
+
+  suite('Search/Replace Patch Parsing & Application', () => {
+    test('parses explicit search-replace fence with multiple hunks', () => {
+      const markdown = `
+\`/src/bigFile.ts\`
+
+\`\`\`search-replace
+<<<<<<< SEARCH
+const timeout = 3000;
+return fetchData(url, { timeout });
+=======
+const timeout = 10000;
+return fetchData(url, { timeout });
+>>>>>>> REPLACE
+
+<<<<<<< SEARCH
+export const version = 1;
+=======
+export const version = 2;
+>>>>>>> REPLACE
+\`\`\`
+`;
+      const ops = parseFileOperationsFromMarkdown(markdown);
+      assert.strictEqual(ops.length, 1);
+      assert.strictEqual(ops[0].kind, 'patch');
+      if (ops[0].kind === 'patch') {
+        assert.strictEqual(ops[0].relativePath, 'src/bigFile.ts');
+        assert.strictEqual(ops[0].parseError, undefined);
+        assert.strictEqual(ops[0].hunks.length, 2);
+        assert.deepStrictEqual(ops[0].hunks[0].searchLines, [
+          'const timeout = 3000;',
+          'return fetchData(url, { timeout });',
+        ]);
+      }
+    });
+
+    test('content-sniffs pure search-replace markers inside a language fence', () => {
+      const markdown = `
+\`/src/service.ts\`
+
+\`\`\`typescript
+<<<<<<< SEARCH
+const retries = 1;
+=======
+const retries = 3;
+>>>>>>> REPLACE
+\`\`\`
+`;
+      const ops = parseFileOperationsFromMarkdown(markdown);
+      assert.strictEqual(ops.length, 1);
+      assert.strictEqual(ops[0].kind, 'patch');
+    });
+
+    test('does not misclassify a full file that happens to contain marker literals in code', () => {
+      const markdown = `
+\`/src/example.test.ts\`
+
+\`\`\`typescript
+const sample = \`
+<<<<<<< SEARCH
+old
+=======
+new
+>>>>>>> REPLACE
+\`;
+assert.ok(sample);
+\`\`\`
+`;
+      const ops = parseFileOperationsFromMarkdown(markdown);
+      assert.strictEqual(ops.length, 1);
+      assert.strictEqual(ops[0].kind, 'full');
+    });
+
+    test('merges multiple search-replace blocks targeting the same file', () => {
+      const markdown = `
+\`/src/app.ts\`
+\`\`\`search-replace
+<<<<<<< SEARCH
+const a = 1;
+=======
+const a = 10;
+>>>>>>> REPLACE
+\`\`\`
+
+\`/src/app.ts\`
+\`\`\`search-replace
+<<<<<<< SEARCH
+const b = 2;
+=======
+const b = 20;
+>>>>>>> REPLACE
+\`\`\`
+`;
+      const ops = parseFileOperationsFromMarkdown(markdown);
+      assert.strictEqual(ops.length, 1);
+      assert.strictEqual(ops[0].kind, 'patch');
+      if (ops[0].kind === 'patch') {
+        assert.strictEqual(ops[0].hunks.length, 2);
+      }
+    });
+
+    test('reports parseError on malformed or empty search-replace blocks', () => {
+      const unclosed = `
+\`/src/bad.ts\`
+\`\`\`search-replace
+<<<<<<< SEARCH
+const a = 1;
+=======
+const a = 2;
+\`\`\`
+`;
+      const unclosedOps = parseFileOperationsFromMarkdown(unclosed);
+      assert.strictEqual(unclosedOps.length, 1);
+      assert.strictEqual(unclosedOps[0].kind, 'patch');
+      if (unclosedOps[0].kind === 'patch') {
+        assert.ok(unclosedOps[0].parseError);
+      }
+
+      const emptySearch = `
+\`/src/empty-search.ts\`
+\`\`\`search-replace
+<<<<<<< SEARCH
+=======
+const added = true;
+>>>>>>> REPLACE
+\`\`\`
+`;
+      const emptySearchOps = parseFileOperationsFromMarkdown(emptySearch);
+      assert.strictEqual(emptySearchOps.length, 1);
+      assert.strictEqual(emptySearchOps[0].kind, 'patch');
+      if (emptySearchOps[0].kind === 'patch') {
+        assert.ok(emptySearchOps[0].parseError);
+      }
+    });
+
+    test('applies multi-hunk patch regardless of hunk order and supports line deletion', () => {
+      const original = [
+        'import { a } from "./a";',
+        'import { unused } from "./unused";',
+        '',
+        'export function run() {',
+        '  const x = 1;',
+        '  return x;',
+        '}',
+        '',
+      ].join('\n');
+
+      const result = applySearchReplaceHunks(original, [
+        {
+          searchLines: ['  const x = 1;', '  return x;'],
+          replaceLines: ['  const x = 42;', '  return x;'],
+        },
+        {
+          searchLines: [
+            'import { a } from "./a";',
+            'import { unused } from "./unused";',
+          ],
+          replaceLines: ['import { a } from "./a";'],
+        },
+      ]);
+
+      assert.strictEqual(result.ok, true);
+      if (result.ok) {
+        assert.strictEqual(
+          result.patchedText,
+          [
+            'import { a } from "./a";',
+            '',
+            'export function run() {',
+            '  const x = 42;',
+            '  return x;',
+            '}',
+            '',
+          ].join('\n'),
+        );
+      }
+    });
+
+    test('preserves CRLF line endings and files without trailing newline', () => {
+      const originalCrlf = 'const a = 1;\r\nconst b = 2;\r\n';
+      const crlfResult = applySearchReplaceHunks(originalCrlf, [
+        { searchLines: ['const b = 2;'], replaceLines: ['const b = 99;'] },
+      ]);
+      assert.strictEqual(crlfResult.ok, true);
+      if (crlfResult.ok) {
+        assert.strictEqual(crlfResult.patchedText, 'const a = 1;\r\nconst b = 99;\r\n');
+      }
+
+      const noTrailingNewline = 'const a = 1;\nconst b = 2;';
+      const noNlResult = applySearchReplaceHunks(noTrailingNewline, [
+        { searchLines: ['const b = 2;'], replaceLines: ['const b = 3;'] },
+      ]);
+      assert.strictEqual(noNlResult.ok, true);
+      if (noNlResult.ok) {
+        assert.strictEqual(noNlResult.patchedText, 'const a = 1;\nconst b = 3;');
+      }
+    });
+
+    test('rejects ambiguous matches instead of guessing', () => {
+      const original = [
+        'function first() {',
+        '  return null;',
+        '}',
+        'function second() {',
+        '  return null;',
+        '}',
+      ].join('\n');
+
+      const result = applySearchReplaceHunks(original, [
+        { searchLines: ['  return null;'], replaceLines: ['  return false;'] },
+      ]);
+      assert.strictEqual(result.ok, false);
+      if (!result.ok) {
+        assert.ok(result.error.includes('ambiguous'));
+      }
+    });
+
+    test('handles trailing whitespace and indentation-flexible fallback cleanly', () => {
+      const original = [
+        'export function compute() {',
+        '    const value = 10;   ',
+        '    return value * 2;',
+        '}',
+      ].join('\n');
+
+      // Tier 2: trailing spaces omitted in search
+      const trimmedResult = applySearchReplaceHunks(original, [
+        {
+          searchLines: ['    const value = 10;', '    return value * 2;'],
+          replaceLines: ['    const value = 20;', '    return value * 2;'],
+        },
+      ]);
+      assert.strictEqual(trimmedResult.ok, true);
+      if (trimmedResult.ok) {
+        assert.deepStrictEqual(trimmedResult.qualities, ['trimmed-whitespace']);
+      }
+
+      // Tier 3: 2-space indent in search/replace against 4-space indent in file
+      const indentResult = applySearchReplaceHunks(original, [
+        {
+          searchLines: ['  const value = 10;', '  return value * 2;'],
+          replaceLines: [
+            '  const value = 20;',
+            '  if (value > 0) {',
+            '    return value * 2;',
+            '  }',
+          ],
+        },
+      ]);
+      assert.strictEqual(indentResult.ok, true);
+      if (indentResult.ok) {
+        assert.deepStrictEqual(indentResult.qualities, ['fuzzy-indent']);
+        assert.strictEqual(
+          indentResult.patchedText,
+          [
+            'export function compute() {',
+            '    const value = 20;',
+            '    if (value > 0) {',
+            '      return value * 2;',
+            '    }',
+            '}',
+          ].join('\n'),
+        );
+      }
+    });
+
+    test('rejects overlapping hunks and fails atomically if any hunk fails', () => {
+      const original = 'line1\nline2\nline3\nline4\n';
+
+      const overlapping = applySearchReplaceHunks(original, [
+        { searchLines: ['line1', 'line2'], replaceLines: ['A', 'B'] },
+        { searchLines: ['line2', 'line3'], replaceLines: ['C', 'D'] },
+      ]);
+      assert.strictEqual(overlapping.ok, false);
+      if (!overlapping.ok) {
+        assert.ok(overlapping.error.includes('overlap'));
+      }
+
+      const partialFail = applySearchReplaceHunks(original, [
+        { searchLines: ['line1'], replaceLines: ['LINE_1'] },
+        { searchLines: ['does_not_exist'], replaceLines: ['X'] },
+      ]);
+      assert.strictEqual(partialFail.ok, false);
     });
   });
 

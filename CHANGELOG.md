@@ -2,6 +2,18 @@
 
 All notable changes to the "context-copier" extension will be documented in this file.
 
+## [1.0.4]
+
+- **Dual-mode AI apply (`search-replace` patches):** Added support for surgical `<<<<<<< SEARCH ... ======= ... >>>>>>> REPLACE` patch blocks (both explicit `search-replace` fences and content-sniffed patch blocks) so targeted edits to large files no longer require re-outputting the entire file.
+- **Deterministic 3-tier patch matching & atomic application:**
+  - Matches hunks across exact, trailing-whitespace-trimmed, and indentation-flexible tiers while enforcing unique matches (`matchCount === 1`) and flagging fuzzy-indent matches in the preview.
+  - Validates all hunks and checks for overlaps in memory before applying bottom-to-top, preserving original `CRLF`/`LF` line endings and trailing newline state.
+- **Interactive QuickPick diff preview & safety guards:**
+  - Added a **Preview Diff** button (`$(diff)`) on pending changes to inspect side-by-side diffs natively in VS Code before writing to disk.
+  - Added shrink warnings on full-file overwrites that reduce files of 100+ lines by more than 50%.
+  - Added a **Copy error feedback** button (`$(copy)`) on failed patches to copy a ready-to-paste diagnostic message back to the AI.
+- **Tests & build tooling:** Added unit tests for `search-replace` parsing, matching tiers, ambiguity/overlap rejection, and line-ending fidelity, and increased the VS Code test runner timeout to prevent cold-start editor timeouts.
+
 ## [1.0.3]
 
 - **Nested code block support:** Dynamically expands code fence length (e.g. ````` ```` `````) so copying files containing Markdown or code blocks doesn't break the outer structure.

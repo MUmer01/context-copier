@@ -4,6 +4,7 @@ import { TextDecoder } from 'util';
 import {
   applyFromClipboardHandler,
   applyFromActiveEditorHandler,
+  registerApplyFilesProviders,
 } from './applyFiles';
 
 const BINARY_FILE_EXTENSIONS = new Set([
@@ -124,6 +125,8 @@ type FileDataResult =
   | { kind: 'error' };
 
 export function activate(context: vscode.ExtensionContext) {
+  const previewProvider = registerApplyFilesProviders();
+
   // 1. Copy Selected File(s) from File Explorer (supports multi-selection)
   const copySelectedFiles = vscode.commands.registerCommand(
     'context-copier.copySelectedFiles',
@@ -229,6 +232,7 @@ export function activate(context: vscode.ExtensionContext) {
   );
 
   context.subscriptions.push(
+    previewProvider,
     copySelectedFiles,
     openAllFolderFiles,
     copyCurrentFile,
